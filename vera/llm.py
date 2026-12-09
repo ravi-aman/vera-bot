@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from functools import lru_cache
+import threading
 from typing import Optional
 
 import httpx
@@ -51,14 +51,38 @@ def extract_body(content: str) -> Optional[str]:
     return body.strip() if isinstance(body, str) and body.strip() else None
 
 
-@lru_cache(maxsize=2048)
+# NVIDIA's free tier rate-limits bursts (429). Cap concurrent calls; a compose that can't
+# get a slot quickly keeps its validated template draft instead of stalling the tick.
+_slots = threading.BoundedSemaphore(max(1, settings.llm_max_concurrency))
+_ok_cache: dict[tuple, str] = {}
+
+
 def _cached(draft: str, voice: str, taboos: tuple[str, ...]) -> Optional[str]:
+    key = (draft, voice, taboos)
+    if key in _ok_cache:
+        return _ok_cache[key]
+    if not _slots.acquire(timeout=0.5):
+        return None
+    try:
+        body = _call(draft, voice, taboos)
+    finally:
+        _slots.release()
+    if body and len(_ok_cache) < 4096:  # cache successes only, so a 429 is retried next time
+        _ok_cache[key] = body
+    return body
+
+
+def _call(draft: str, voice: str, taboos: tuple[str, ...]) -> Optional[str]:
     prompt = f"CATEGORY VOICE: {voice}\nAVOID WORDS: {', '.join(taboos)}\n\nDRAFT:\n{draft}"
     try:
         payload = {"model": settings.llm_model, "temperature": 0, "max_tokens": 400,
                    "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}
         if settings.llm_supports_json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if settings.llm_is_nvidia:
+            # Nemotron models reason by default; a pure rephrase needs no thinking and
+            # thinking pushes latency past the tick budget.
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         r = httpx.post(
             f"{settings.llm_base_url}/chat/completions",
             headers={"Authorization": f"Bearer {settings.llm_api_key}", "Accept": "application/json"},
