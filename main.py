@@ -25,6 +25,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("vera.api")
 
 app = FastAPI(title="Vera merchant assistant", version=settings.bot_version)
+
+
+@app.on_event("startup")
+def _start_keepalive() -> None:
+    from vera import keepalive
+    if keepalive.start():
+        log.info("keepalive pinger started")
 store = Store(settings.sqlite_path)
 engine = ReplyEngine(store)
 
