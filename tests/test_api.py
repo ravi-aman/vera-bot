@@ -149,3 +149,18 @@ def test_tick_cap_and_teardown(client, expanded):
         assert REQUIRED <= set(a) and a["body"].strip()
     assert client.post("/v1/teardown").json()["wiped"]
     assert client.get("/v1/healthz").json()["contexts_loaded"]["merchant"] == 0
+
+
+def test_keepalive_only_starts_on_render(monkeypatch):
+    import threading
+    from vera import keepalive
+    monkeypatch.setattr(keepalive, "_started", False)
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    assert keepalive.start() is False
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://example.invalid")
+    monkeypatch.setenv("KEEPALIVE", "false")
+    assert keepalive.start() is False
+    monkeypatch.setenv("KEEPALIVE", "true")
+    stop = threading.Event(); stop.set()  # thread exits immediately
+    assert keepalive.start(stop) is True
+    assert keepalive.start(stop) is False  # once per process
