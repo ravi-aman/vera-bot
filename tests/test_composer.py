@@ -87,3 +87,13 @@ def test_ipl_weekend_contrarian(seeds):
 def test_missing_payload_fields_do_not_crash():
     out = compose({}, {"merchant_id": "m_x", "identity": {}}, {"id": "t", "kind": "brand_new_kind", "payload": {}})
     assert out["body"] and out["send_as"] == "vera"
+
+
+def test_llm_extract_body_tolerates_wrapping():
+    from vera.llm import extract_body
+    assert extract_body('{"body": "Hi there"}') == "Hi there"
+    assert extract_body('```json\n{"body": "Fenced"}\n```') == "Fenced"
+    assert extract_body('Sure! Here it is: {"body": "Prose wrapped"} hope it helps') == "Prose wrapped"
+    assert extract_body("no json at all") is None
+    assert extract_body('{"body": ""}') is None
+    assert extract_body("{broken") is None

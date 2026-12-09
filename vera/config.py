@@ -15,6 +15,10 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_DEFAULT_MODEL = "meta/llama-3.3-70b-instruct"
+
+
 class Settings:
     # Identity (GET /v1/metadata)
     team_name: str = _env("TEAM_NAME", "Team Vera+")
@@ -23,10 +27,12 @@ class Settings:
     bot_version: str = _env("BOT_VERSION", "1.0.0")
     submitted_at: str = _env("SUBMITTED_AT", "2026-12-09T00:00:00Z")
 
-    # Optional LLM polish layer (OpenAI-compatible chat/completions)
-    llm_api_key: str = _env("LLM_API_KEY") or _env("OPENAI_API_KEY")
-    llm_base_url: str = _env("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    llm_model: str = _env("LLM_MODEL", "gpt-4o-mini")
+    # Optional LLM polish layer (OpenAI-compatible chat/completions).
+    # Default provider is NVIDIA NIM (integrate.api.nvidia.com); any OpenAI-compatible
+    # endpoint works by setting LLM_BASE_URL / LLM_MODEL.
+    llm_api_key: str = _env("LLM_API_KEY") or _env("NVIDIA_API_KEY") or _env("OPENAI_API_KEY")
+    llm_base_url: str = _env("LLM_BASE_URL", NVIDIA_BASE_URL).rstrip("/")
+    llm_model: str = _env("LLM_MODEL", NVIDIA_DEFAULT_MODEL)
     llm_timeout_s: float = _env_float("LLM_TIMEOUT_S", 6.0)
     llm_enabled: bool = _env("LLM_ENABLED", "auto").lower() != "false"
 
@@ -45,6 +51,11 @@ class Settings:
     @property
     def llm_active(self) -> bool:
         return bool(self.llm_enabled and self.llm_api_key)
+
+    @property
+    def llm_supports_json_mode(self) -> bool:
+        # OpenAI honours response_format=json_object; other providers may reject it.
+        return "api.openai.com" in self.llm_base_url
 
 
 settings = Settings()

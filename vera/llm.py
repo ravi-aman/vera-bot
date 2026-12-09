@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from functools import lru_cache
 from typing import Optional
 
@@ -30,22 +31,43 @@ HARD RULES:
 Return ONLY JSON: {"body": "..."}"""
 
 
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.I)
+_OBJ = re.compile(r"\{.*\}", re.S)
+
+
+def extract_body(content: str) -> Optional[str]:
+    """Pull {"body": ...} out of a model reply that may wrap it in prose or code fences.
+
+    Returns None when no JSON body is found, so the validated template draft is used.
+    """
+    text = _FENCE.sub("", content.strip())
+    m = _OBJ.search(text)
+    if not m:
+        return None
+    try:
+        body = json.loads(m.group(0)).get("body", "")
+    except (ValueError, AttributeError):
+        return None
+    return body.strip() if isinstance(body, str) and body.strip() else None
+
+
 @lru_cache(maxsize=2048)
 def _cached(draft: str, voice: str, taboos: tuple[str, ...]) -> Optional[str]:
     prompt = f"CATEGORY VOICE: {voice}\nAVOID WORDS: {', '.join(taboos)}\n\nDRAFT:\n{draft}"
     try:
+        payload = {"model": settings.llm_model, "temperature": 0, "max_tokens": 400,
+                   "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}
+        if settings.llm_supports_json_mode:
+            payload["response_format"] = {"type": "json_object"}
         r = httpx.post(
             f"{settings.llm_base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-            json={"model": settings.llm_model, "temperature": 0, "max_tokens": 400,
-                  "response_format": {"type": "json_object"},
-                  "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]},
+            headers={"Authorization": f"Bearer {settings.llm_api_key}", "Accept": "application/json"},
+            json=payload,
             timeout=settings.llm_timeout_s,
         )
         r.raise_for_status()
-        content = r.json()["choices"][0]["message"]["content"]
-        body = json.loads(content).get("body", "")
-        return body.strip() or None
+        content = r.json()["choices"][0]["message"]["content"] or ""
+        return extract_body(content)
     except Exception as e:  # network, quota, parse — all fall back
         log.warning("llm polish failed: %s", e)
         return None
