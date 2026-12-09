@@ -17,5 +17,9 @@ services:
         value: trust_judge
       - key: SQLITE_PATH
         value: /tmp/vera_state.db
+      - key: LLM_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: LLM_MODEL
+        value: meta/llama-3.3-70b-instruct
       - key: LLM_API_KEY
-        sync: false          # set in the Render dashboard, never committed
+        sync: false          # NVIDIA key (nvapi-...), set in the Render dashboard, never committed
